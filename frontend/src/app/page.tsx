@@ -30,7 +30,9 @@ interface Testimonial {
   name: string;
   role: string;
   description: string;
-  profilePhoto: string;
+  // A link to the small, cached photo on the server (the list no longer
+  // carries the photo itself: that was 3.2 MB on every visit).
+  photoUrl?: string;
   dateCreated: string;
 }
 type EventType = {
@@ -214,8 +216,15 @@ export default function Home() {
         {/* Hero Section */}
         <section id="hero" className="hero section dark-background">
           <div className="hero-container">
-            <video autoPlay muted loop playsInline className="video-background">
-              <source src="assets/img/education/Video2.mp4" type="video/mp4" />
+            <video
+              autoPlay
+              muted
+              loop
+              playsInline
+              poster="/assets/img/education/HeroVideo-2026-poster.webp"
+              className="video-background"
+            >
+              <source src="/assets/img/education/HeroVideo-2026.mp4" type="video/mp4" />
             </video>
             <div className="overlay" />
             <div className="container">
@@ -1096,9 +1105,10 @@ export default function Home() {
                     <p>{t.description}</p>
                     <div className="client-info">
                       <div className="client-image">
-                        {t.profilePhoto && (
+                        {t.photoUrl && (
                           <Image
-                            src={t.profilePhoto}
+                            src={`${process.env.NEXT_PUBLIC_API_URL}${t.photoUrl}`}
+                            loading="lazy"
                             alt="Client"
                             width={200} // You can adjust as needed
                             height={200}
