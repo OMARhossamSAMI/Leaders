@@ -32,6 +32,7 @@ const PUBLIC: Route[] = [
   { method: 'GET', path: '/testimonials' },
   { method: 'GET', path: '/testimonials/active' },
   { method: 'GET', path: '/testimonials/:id' },
+  { method: 'GET', path: '/testimonials/:id/photo' },
   { method: 'GET', path: '/popup' },
   { method: 'GET', path: '/popup/:id' },
   { method: 'GET', path: '/popup/live/only' },

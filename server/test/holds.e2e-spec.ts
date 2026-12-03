@@ -26,13 +26,15 @@ const parts = (d: Date) =>
 /** UTC ISO of Cairo date (today + daysAhead) at HH:MM, or null if that day is Fri/Sat. */
 function slotIn(daysAhead: number, hhmm = '10:00', allowWeekend = false): string | null {
   const now = new Date();
-  const base = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysAhead);
+  // Count from Cairo's date, not UTC's: from 22:00 UTC Cairo is already on the
+  // next day, and the search below would never reach the wanted Cairo day.
+  const today = parts(now);
+  const base = Date.UTC(+today.year, +today.month - 1, +today.day + daysAhead);
   for (let h = -4; h < 28; h++) {
     for (const m of [0, 30]) {
       const d = new Date(base + h * 3600_000 + m * 60_000);
       const p = parts(d);
-      const today = parts(now);
-      const target = new Date(Date.UTC(+today.year, +today.month - 1, +today.day + daysAhead));
+      const target = new Date(base);
       const want = target.toISOString().slice(0, 10);
       if (`${p.year}-${p.month}-${p.day}` === want && `${p.hour}:${p.minute}` === hhmm) {
         if (!allowWeekend && ['Fri', 'Sat'].includes(p.weekday)) return null;

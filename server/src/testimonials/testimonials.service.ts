@@ -1,12 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { isValidObjectId, Model } from 'mongoose';
 import {
   Testimonial,
   TestimonialDocument,
 } from '../Schemas/testimonials.schema';
 import { CreateTestimonialDto } from './dto/create-testimonial.dto';
 import { UpdateTestimonialDto } from './dto/update-testimonial.dto';
+import { photoUrl, photoVersion, smallPhoto } from './photo';
 
 @Injectable()
 export class TestimonialsService {
@@ -24,11 +25,28 @@ export class TestimonialsService {
     return this.testimonialModel.find().sort({ dateCreated: -1 }).exec();
   }
 
-  async findAllActiveSortedByDate(): Promise<Testimonial[]> {
-    return this.testimonialModel
+  // The public home page list: everything but the photo itself, which is a
+  // large data URL. Each item links to its small, cached photo instead.
+  async findAllActiveSortedByDate() {
+    const rows = await this.testimonialModel
       .find({ on: true })
+      .select('-profilePhoto')
       .sort({ dateCreated: -1 })
+      .lean()
       .exec();
+    return rows.map((t) => ({ ...t, photoUrl: photoUrl(t) }));
+  }
+
+  /** The small WebP photo of a testimonial shown on the site, or null. */
+  async findActivePhoto(id: string): Promise<Buffer | null> {
+    if (!isValidObjectId(id)) return null;
+    const t = await this.testimonialModel
+      .findOne({ _id: id, on: true })
+      .select('profilePhoto dateCreated dateUpdated')
+      .lean()
+      .exec();
+    if (!t) return null;
+    return smallPhoto(`${id}:${photoVersion(t)}`, t.profilePhoto);
   }
 
   async findById(id: string): Promise<Testimonial> {

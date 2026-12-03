@@ -3,14 +3,16 @@ import {
   Controller,
   Delete,
   Get,
+  NotFoundException,
   Param,
   Patch,
   Post,
   Put,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { TestimonialsService } from './testimonials.service';
 import { CreateTestimonialDto } from './dto/create-testimonial.dto';
-import { Testimonial } from 'src/Schemas/testimonials.schema';
 import { UpdateTestimonialDto } from './dto/update-testimonial.dto';
 import { UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt.guard';
@@ -30,8 +32,22 @@ export class TestimonialsController {
   }
 
   @Get('active')
-  async getActiveTestimonials(): Promise<Testimonial[]> {
+  async getActiveTestimonials() {
     return this.testimonialsService.findAllActiveSortedByDate();
+  }
+
+  // Public: the small photo of a testimonial shown on the home page. The link
+  // carries ?v=<last edit>, so browsers may keep it for a year.
+  @Get(':id/photo')
+  async getPhoto(@Param('id') id: string, @Res() res: Response) {
+    const photo = await this.testimonialsService.findActivePhoto(id);
+    if (!photo) throw new NotFoundException('Photo not found');
+    res.set({
+      'Content-Type': 'image/webp',
+      'Content-Length': String(photo.length),
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    });
+    res.send(photo);
   }
 
   @Get(':id')
