@@ -680,20 +680,25 @@ export default function AdmissionsPage() {
                         </div>
 
                         {/* COLUMN 2: Spring Semester */}
-                        <div className="col-lg-6">
-                          <div className="deadline-item mb-4">
+                        <div className="col-lg-6 d-flex flex-column">
+                          {/* grows to the Campus Tour box's height on wide screens */}
+                          <div className="deadline-item mb-4 flex-grow-1 d-flex flex-column">
                             <div
-                              className="intro-image-container d-flex justify-content-center align-items-center"
+                              className="intro-image-container"
                               style={{
-                                height: "100%", // ensures equal height as text card
-                                minHeight: "395px", // matches Campus Tour box visually
+                                position: "relative",
+                                flex: 1,
+                                minHeight: "395px",
                               }}
                             >
                               <img
                                 src="/assets/img/education/CampusH.JPG"
                                 alt="Leaders International College Campus"
-                                className="img-fluid rounded shadow"
+                                className="rounded shadow"
                                 style={{
+                                  position: "absolute",
+                                  top: "2.5%",
+                                  left: "2.5%",
                                   width: "95%",
                                   height: "95%",
                                   borderRadius: "12px",
