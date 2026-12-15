@@ -628,26 +628,38 @@ export default function AdmissionsPage() {
 
                             <p className="mt-3">
                               Discover Leaders International College in
-                              person! Our campus tour invites you to step
-                              into the heart of our school, explore our
-                              modern classrooms, science and computer labs,
-                              libraries, and sports facilities, and
-                              experience the lively atmosphere that makes
-                              our community unique. During the tour, you’ll
-                              have the chance to meet our dedicated staff,
-                              ask questions about academics and student
-                              life, and see first-hand how we support every
-                              child’s growth.
+                              person! Our campus tour offers you the
+                              opportunity to explore our Early Years
+                              learning environment, discover our educational
+                              approach, and experience the welcoming
+                              atmosphere that makes our school community
+                              unique. During your visit, you will have the
+                              opportunity to meet members of our Admissions
+                              team, learn more about our academic programmes
+                              and school values, and discover how we nurture
+                              each student’s academic, personal, and social
+                              development.
                             </p>
                             <p className="mt-3">
                               Booking a tour is simple — just select a
                               convenient day and provide your details. Our
                               Admissions team will confirm your visit and
                               guide you through everything you need to know.
-                              We look forward to welcoming you and showing
-                              you why Leaders International College is the
-                              perfect place for your child’s educational
-                              journey.
+                              We look forward to welcoming you and helping
+                              you discover what makes Leaders International
+                              College the right choice for your child’s
+                              educational journey.
+                            </p>
+                            <p className="mt-3">
+                              <strong>Please note:</strong> In line with our
+                              commitment to student safety, privacy, and
+                              safeguarding, all campus tours are limited
+                              exclusively to the Early Years section. Access
+                              to other areas of the campus is not permitted
+                              during these visits. Our Admissions team will
+                              be happy to provide further information about
+                              our other academic stages, programmes, and
+                              facilities.
                             </p>
                             <button
                               onClick={() => setOpen(true)}
