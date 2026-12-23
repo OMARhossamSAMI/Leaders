@@ -3,8 +3,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import axios from "axios";
+import StatusPopup, { type StatusPopupState } from "../components/StatusPopup";
+import { extractErrorMessage } from "../../utils/errors";
+import ContactLink from "../components/ContactLink";
+import { track } from "../../utils/analytics";
 
 interface ContactUsForm {
   fullName: string;
@@ -14,11 +18,17 @@ interface ContactUsForm {
   grade?: string;
   subject: string;
   message: string;
+  // Bot check: a hidden field people never fill, and how long the form was open
+  hp_check: string;
+  form_ms: number;
 }
 
 export default function ContactPage() {
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [statusPopup, setStatusPopup] = useState<StatusPopupState | null>(null);
+  // When the form was opened. Bots send it within a few seconds.
+  const openedAt = useRef<number>(Date.now());
 
   useEffect(() => {
     const preloader = document.getElementById("preloader");
@@ -44,6 +54,8 @@ export default function ContactPage() {
       subject: formData.get("subject") as string,
 
       message: formData.get("message") as string,
+      hp_check: (formData.get("hp_check") as string) || "",
+      form_ms: Date.now() - openedAt.current,
     };
     setLoading(true); // ⏳ Start loading
     try {
@@ -53,9 +65,18 @@ export default function ContactPage() {
         setSubmitted(false);
       }, 4000);
       form.reset();
-    } catch (error) {
+      openedAt.current = Date.now();
+      track("contact", { method: "form" });
+    } catch (error: unknown) {
       console.error("Submission failed:", error);
-      alert("Something went wrong. Please try again later.");
+      setStatusPopup({
+        kind: "error",
+        title: "Submission Failed",
+        message: extractErrorMessage(
+          error,
+          "Something went wrong. Please try again later."
+        ),
+      });
     } finally {
       setLoading(false); // ✅ Stop loading
     }
@@ -128,6 +149,28 @@ export default function ContactPage() {
                         method="post"
                         className="php-email-form"
                       >
+                        {/* Bot trap: hidden from people and screen readers. Leave empty. */}
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            position: "absolute",
+                            left: "-10000px",
+                            width: 1,
+                            height: 1,
+                            overflow: "hidden",
+                          }}
+                        >
+                          <label>
+                            Leave this field empty
+                            <input
+                              type="text"
+                              name="hp_check"
+                              tabIndex={-1}
+                              autoComplete="off"
+                              defaultValue=""
+                            />
+                          </label>
+                        </div>
                         <div className="row g-3">
                           <div className="col-md-6">
                             <div className="form-group input-with-icon">
@@ -222,6 +265,7 @@ export default function ContactPage() {
                                 name="message"
                                 placeholder="Write Message..."
                                 style={{ height: "180px" }}
+                                minLength={10}
                                 required
                               />
                             </div>
@@ -323,10 +367,9 @@ export default function ContactPage() {
                       <h4>HR Department:</h4>
                       <li>
                         <i className="bi bi-envelope-fill me-1" />{" "}
-                        careers@leadersintcollege.com
-                      </li>
-                      <li>
-                        <i className="bi bi-telephone-fill me-1" /> 02 26410050
+                        <ContactLink kind="email" to="careers@leadersintcollege.com">
+                          careers@leadersintcollege.com
+                        </ContactLink>
                       </li>
                     </div>
                   </div>
@@ -344,10 +387,13 @@ export default function ContactPage() {
                       <h4>Admission Department:</h4>
                       <li>
                         <i className="bi bi-envelope-fill me-1" />{" "}
-                        admission@leadersintcollege.com
+                        <ContactLink kind="email" to="admission@leadersintcollege.com">
+                          admission@leadersintcollege.com
+                        </ContactLink>
                       </li>
                       <li>
-                        <i className="bi bi-telephone-fill me-1" /> 02 26410641
+                        <i className="bi bi-telephone-fill me-1" />{" "}
+                        <ContactLink kind="phone" to="+20226410641">02 26410641</ContactLink>
                       </li>
                     </div>
                   </div>
@@ -366,13 +412,17 @@ export default function ContactPage() {
                       <li>
                         <i className="bi bi-envelope-fill me-1" />
                         <span style={{ wordBreak: "break-word" }}>
-                          schoolcounselorpyp1_pyp8@leadersintcollege.com
+                          <ContactLink kind="email" to="schoolcounselorpyp1_pyp8@leadersintcollege.com">
+                            schoolcounselorpyp1_pyp8@leadersintcollege.com
+                          </ContactLink>
                         </span>
                       </li>
                       <li>
                         <i className="bi bi-envelope-fill me-1" />
                         <span style={{ wordBreak: "break-word" }}>
-                          schoolcounselormyp_dp@leadersintcollege.com
+                          <ContactLink kind="email" to="schoolcounselormyp_dp@leadersintcollege.com">
+                            schoolcounselormyp_dp@leadersintcollege.com
+                          </ContactLink>
                         </span>
                       </li>
                       {/* <p>02 26410003</p> */}
@@ -422,7 +472,9 @@ export default function ContactPage() {
                       <h4>For other inquiries:</h4>
                       <li>
                         <i className="bi bi-envelope-fill me-1" />{" "}
-                        info@leadersintcollege.com
+                        <ContactLink kind="email" to="info@leadersintcollege.com">
+                          info@leadersintcollege.com
+                        </ContactLink>
                       </li>
                     </div>
                   </div>
@@ -465,6 +517,13 @@ export default function ContactPage() {
         {/* Vendor JS Files */}
         {/* Main JS File */}
       </div>
+      <StatusPopup
+        open={!!statusPopup}
+        kind={statusPopup?.kind ?? "error"}
+        title={statusPopup?.title ?? ""}
+        message={statusPopup?.message ?? ""}
+        onClose={() => setStatusPopup(null)}
+      />
     </>
   );
 }

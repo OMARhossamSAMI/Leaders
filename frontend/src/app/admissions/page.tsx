@@ -7,7 +7,9 @@ import { useTabs } from "../components/TabsContext";
 import Link from "next/link";
 import "./page.css";
 import Image from "next/image";
-import { createPortal } from "react-dom";
+import StatusPopup, { type StatusPopupState } from "../components/StatusPopup";
+import { extractErrorMessage } from "../../utils/errors";
+import { track } from "../../utils/analytics";
 
 interface FormField {
   field_name: string;
@@ -33,16 +35,27 @@ type Slot = {
   bookedCount: number;
 };
 
+/**
+ * The school year admissions are for: from September the school admits for
+ * the NEXT school year (Oct 2026 and Mar 2027 → "2027/2028").
+ */
+function getAdmissionsYearLabel(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = now.getMonth(); // 0 = Jan ... 8 = Sep
+  const startYear = month >= 8 ? year + 1 : year;
+  return `${startYear}/${startYear + 1}`;
+}
+
 export default function AdmissionsPage() {
   const { activeSection, setActiveSection } = useTabs();
   const router = useRouter(); // ⬅️ NEW
-  const [showBookedPopup, setShowBookedPopup] = useState(false);
-  const [bookedTimer, setBookedTimer] = useState<number | null>(null);
+  const [statusPopup, setStatusPopup] = useState<StatusPopupState | null>(null);
   const [fields, setFields] = useState<FormField[]>([]);
   const [successMessage, setSuccessMessage] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
   const [open, setOpen] = useState(false);
+  const [admissionClosed, setAdmissionClosed] = useState(false);
+  const [loadingAdmissionSetting, setLoadingAdmissionSetting] = useState(true);
 
   // ---- Your existing selectedSlot (kept for UI text). We’ll also track slotId internally.
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null); // display text
@@ -72,18 +85,6 @@ export default function AdmissionsPage() {
 
   const [gradeApplyingFor, setGradeApplyingFor] = useState("");
 
-  const [bookedPopup, setBookedPopup] = useState<{
-    title: string;
-    message: string;
-    kind: "success" | "error";
-  } | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (bookedTimer !== null) window.clearTimeout(bookedTimer);
-    };
-  }, [bookedTimer]);
-
   const handleBookingSubmit = async () => {
     setBookingErr(null);
     setBookingOk(null);
@@ -106,14 +107,7 @@ export default function AdmissionsPage() {
     if (missing.length) {
       const msg = `Please fill ${list(missing)}.`;
       setBookingErr(msg);
-      setBookedPopup({
-        title: "Missing information",
-        message: msg,
-        kind: "error",
-      });
-      setShowBookedPopup(true);
-      const t = window.setTimeout(() => setShowBookedPopup(false), 3000);
-      setBookedTimer(t);
+      setStatusPopup({ title: "Missing Information", message: msg, kind: "error" });
       return; // don't call the API
     }
 
@@ -153,14 +147,11 @@ export default function AdmissionsPage() {
       );
       setOpen(false); // close big modal
 
-      setBookedPopup({
-        title: "Successfully booked!",
+      setStatusPopup({
+        title: "Successfully Booked!",
         message: successMsg,
         kind: "success",
       });
-      setShowBookedPopup(true);
-      const t = window.setTimeout(() => setShowBookedPopup(false), 3500);
-      setBookedTimer(t);
 
       // clear fields
       setStudentName("");
@@ -184,10 +175,7 @@ export default function AdmissionsPage() {
       const error = err as Error;
       const msg = error.message || "Booking failed";
       setBookingErr(msg);
-      setBookedPopup({ title: "Booking failed", message: msg, kind: "error" });
-      setShowBookedPopup(true);
-      const t = window.setTimeout(() => setShowBookedPopup(false), 3000);
-      setBookedTimer(t);
+      setStatusPopup({ title: "Booking Failed", message: msg, kind: "error" });
     } finally {
       setBookingLoading(false);
     }
@@ -212,7 +200,21 @@ export default function AdmissionsPage() {
         console.error("Failed to fetch form fields", error);
       }
     };
+    const fetchAdmissionSetting = async () => {
+      try {
+        const res = await fetch(
+          `${process.env.NEXT_PUBLIC_API_URL}/settings/admission-closed`
+        );
+        const data = await res.json();
+        setAdmissionClosed(Boolean(data.admissionClosed));
+      } catch (error) {
+        console.error("Failed to fetch admission-closed setting", error);
+      } finally {
+        setLoadingAdmissionSetting(false);
+      }
+    };
     fetchFields();
+    fetchAdmissionSetting();
   }, []);
 
   useEffect(() => {
@@ -264,6 +266,7 @@ export default function AdmissionsPage() {
         form.reset();
         setSuccessMessage(true);
         setIsSubmitting(false);
+        track("submit_application");
 
         // ⬅️ Show popup and auto-redirect after 2.5s
         setShowReserveModal(true);
@@ -271,12 +274,23 @@ export default function AdmissionsPage() {
         setRedirectTimer(t);
       } else {
         setIsSubmitting(false);
-        setErrorMessage("❌ " + (result.message || "Submission failed."));
+        setStatusPopup({
+          kind: "error",
+          title: "Submission Failed",
+          message: extractErrorMessage(result, "Submission failed."),
+        });
       }
     } catch (error) {
       console.error("Submission Error:", error);
       setIsSubmitting(false);
-      alert("❌ An error occurred while submitting the form.");
+      setStatusPopup({
+        kind: "error",
+        title: "Submission Failed",
+        message: extractErrorMessage(
+          error,
+          "An error occurred while submitting the form."
+        ),
+      });
     }
   };
 
@@ -408,7 +422,10 @@ export default function AdmissionsPage() {
                 type="button"
                 className={`admission-tab-btn ${activeSection === "form" ? "active" : ""
                   }`}
-                onClick={() => setActiveSection("form")}
+                onClick={() => {
+                  track("apply_now", { location: "admissions_tab" });
+                  setActiveSection("form");
+                }}
               >
                 <i className="bi bi-file-earmark-text"></i> Apply Now
               </button>
@@ -452,21 +469,23 @@ export default function AdmissionsPage() {
                         <h2>Begin Your Academic Journey Today</h2>
                         <p>
                           Please carefully provide the information requested
-                          below. Once submitted, our admissions team will review
-                          your application and contact you to arrange interviews
-                          for both the student and parents. We are here to
-                          answer all your questions and guide you through each
-                          step of the admissions process. We look forward to
-                          getting to know your family and exploring how LIC can
-                          support your child&apos;s educational journey.
+                          below. Once you submit your application, you will
+                          receive a confirmation email with your booking code.
+                          The whole process is online: use your booking code to
+                          choose the date of your child&apos;s assessment and
+                          the parents&apos; interview, then pay the application
+                          fees online to confirm your booking. We look forward to getting to
+                          know your family and exploring how LIC can support
+                          your child&apos;s educational journey.
                         </p>
                         <div className="admissions-steps mt-5">
                           <h3>How to Apply</h3>
                           <p>
                             Applying at LIC is an exciting journey for your
-                            family, and we strive to make the admissions process
-                            as smooth as possible. Here are the steps
-                            you&apos;ll need to follow to apply to our school:
+                            family, and the whole process is online, so you can
+                            complete each step at your own pace. Here are the
+                            steps you&apos;ll need to follow to apply to our
+                            school:
                           </p>
                           <div className="steps-wrapper mt-4">
                             <div className="step-item">
@@ -582,7 +601,7 @@ export default function AdmissionsPage() {
                       {/* Full-width image */}
                       <div className="requirements-image mb-4">
                         <Image
-                          src="/assets/img/education/AgeGuide.JPG"
+                          src="/assets/img/education/AgeGuide-2026.jpg"
                           alt="Age Acceptance Guide"
                           width={1200} // Replace with actual image width
                           height={800} // Replace with actual image height
@@ -609,26 +628,38 @@ export default function AdmissionsPage() {
 
                             <p className="mt-3">
                               Discover Leaders International College in
-                              person! Our campus tour invites you to step
-                              into the heart of our school, explore our
-                              modern classrooms, science and computer labs,
-                              libraries, and sports facilities, and
-                              experience the lively atmosphere that makes
-                              our community unique. During the tour, you’ll
-                              have the chance to meet our dedicated staff,
-                              ask questions about academics and student
-                              life, and see first-hand how we support every
-                              child’s growth.
+                              person! Our campus tour offers you the
+                              opportunity to explore our Early Years
+                              learning environment, discover our educational
+                              approach, and experience the welcoming
+                              atmosphere that makes our school community
+                              unique. During your visit, you will have the
+                              opportunity to meet members of our Admissions
+                              team, learn more about our academic programmes
+                              and school values, and discover how we nurture
+                              each student’s academic, personal, and social
+                              development.
                             </p>
                             <p className="mt-3">
                               Booking a tour is simple — just select a
                               convenient day and provide your details. Our
                               Admissions team will confirm your visit and
                               guide you through everything you need to know.
-                              We look forward to welcoming you and showing
-                              you why Leaders International College is the
-                              perfect place for your child’s educational
-                              journey.
+                              We look forward to welcoming you and helping
+                              you discover what makes Leaders International
+                              College the right choice for your child’s
+                              educational journey.
+                            </p>
+                            <p className="mt-3">
+                              <strong>Please note:</strong> In line with our
+                              commitment to student safety, privacy, and
+                              safeguarding, all campus tours are limited
+                              exclusively to the Early Years section. Access
+                              to other areas of the campus is not permitted
+                              during these visits. Our Admissions team will
+                              be happy to provide further information about
+                              our other academic stages, programmes, and
+                              facilities.
                             </p>
                             <button
                               onClick={() => setOpen(true)}
@@ -649,20 +680,25 @@ export default function AdmissionsPage() {
                         </div>
 
                         {/* COLUMN 2: Spring Semester */}
-                        <div className="col-lg-6">
-                          <div className="deadline-item mb-4">
+                        <div className="col-lg-6 d-flex flex-column">
+                          {/* grows to the Campus Tour box's height on wide screens */}
+                          <div className="deadline-item mb-4 flex-grow-1 d-flex flex-column">
                             <div
-                              className="intro-image-container d-flex justify-content-center align-items-center"
+                              className="intro-image-container"
                               style={{
-                                height: "100%", // ensures equal height as text card
-                                minHeight: "395px", // matches Campus Tour box visually
+                                position: "relative",
+                                flex: 1,
+                                minHeight: "395px",
                               }}
                             >
                               <img
                                 src="/assets/img/education/CampusH.JPG"
                                 alt="Leaders International College Campus"
-                                className="img-fluid rounded shadow"
+                                className="rounded shadow"
                                 style={{
+                                  position: "absolute",
+                                  top: "2.5%",
+                                  left: "2.5%",
                                   width: "95%",
                                   height: "95%",
                                   borderRadius: "12px",
@@ -1169,34 +1205,54 @@ export default function AdmissionsPage() {
 
                 {activeSection === "form" && (
                   <div className="col-lg-12">
-                    <div className="cta-wrapper mt-5">
-                      <div className="cta-item apply p-4 border rounded shadow-sm bg-light w-100">
-                        <i className="bi bi-file-earmark-check" />
-                        <h3>Ready to Apply?</h3>
-                        <p>
-                          Please carefully provide the information requested
-                          below. Once submitted, our admissions team will review
-                          your application and contact you to arrange interviews
-                          for both the student and parents.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="form-wrapper mt-5">
-                      <div className="card w-100">
-                        <div className="card-body">
-                          <h2 className="card-title">
-                            Admission Application Form
-                          </h2>
+                    {loadingAdmissionSetting ? null : admissionClosed ? (
+                      <div className="cta-wrapper mt-5">
+                        <div className="cta-item apply p-4 border rounded shadow-sm bg-light w-100 text-center">
+                          <i className="bi bi-exclamation-circle" />
+                          <h3>
+                            Admissions for the Academic Year{" "}
+                            {getAdmissionsYearLabel()} are currently closed.
+                          </h3>
                           <p>
-                            Please complete the form below to apply for
-                            admission at Leaders International College.
+                            Stay tuned! Further details and application dates
+                            will be announced shortly.
                           </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="cta-wrapper mt-5">
+                          <div className="cta-item apply p-4 border rounded shadow-sm bg-light w-100">
+                            <i className="bi bi-file-earmark-check" />
+                            <h3>Ready to Apply?</h3>
+                            <p className="fw-semibold">
+                              Applications are now open for the Academic Year{" "}
+                              {getAdmissionsYearLabel()}.
+                            </p>
+                            <p>
+                              Please carefully provide the information
+                              requested below. Once you submit your
+                              application, you will receive a confirmation
+                              email.
+                            </p>
+                          </div>
+                        </div>
 
-                          <form
-                            id="applicationForm"
-                            className="php-email-form mt-4"
-                            onSubmit={handleSubmit}
+                        <div className="form-wrapper mt-5">
+                          <div className="card w-100">
+                            <div className="card-body">
+                              <h2 className="card-title">
+                                Admission Application Form
+                              </h2>
+                              <p>
+                                Please complete the form below to apply for
+                                admission at Leaders International College.
+                              </p>
+
+                              <form
+                                id="applicationForm"
+                                className="php-email-form mt-4"
+                                onSubmit={handleSubmit}
                           >
                             <h5>Applicant Details</h5>
 
@@ -1343,14 +1399,6 @@ export default function AdmissionsPage() {
                                 ✅ Application submitted successfully!
                               </div>
                             )}
-                            {errorMessage && (
-                              <div
-                                className="alert alert-danger text-center"
-                                role="alert"
-                              >
-                                {errorMessage}
-                              </div>
-                            )}
 
                             <div className="text-center mt-4">
                               <button
@@ -1377,6 +1425,8 @@ export default function AdmissionsPage() {
                         </div>
                       </div>
                     </div>
+                      </>
+                    )}
                   </div>
                 )}
                 {activeSection === "reserve" && (
@@ -1394,15 +1444,19 @@ export default function AdmissionsPage() {
                                 assessment appointment online without the need
                                 for phone calls or in-person visits. Simply
                                 select a suitable date and time within two weeks
-                                of submitting your application. Once your
-                                reservation is complete, our admissions team
-                                will promptly confirm the booking and provide
-                                you with all the necessary details to prepare
-                                for the assessment day.
+                                of submitting your application, and pay the
+                                assessment fee online. Your booking is then
+                                confirmed automatically, and you will receive a
+                                confirmation email right away with the date,
+                                time and everything you need to prepare for the
+                                assessment day.
                               </p>
 
                               <Link
                                 href="/admissions/appointments"
+                                onClick={() =>
+                                  track("go_to_reservation", { location: "reserve_tab" })
+                                }
                                 className="btn mt-2"
                                 style={{
                                   backgroundColor: "var(--accent-color)",
@@ -1469,6 +1523,7 @@ export default function AdmissionsPage() {
               <button
                 className="btn btn-primary"
                 onClick={() => {
+                  track("go_to_reservation", { location: "after_application" });
                   if (redirectTimer !== null)
                     window.clearTimeout(redirectTimer);
                   router.push(reserveHref);
@@ -1494,56 +1549,14 @@ export default function AdmissionsPage() {
         </div>
       )}
 
-      {showBookedPopup &&
-        bookedPopup &&
-        createPortal(
-          <div
-            className="booked-popup-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bookedTitle"
-          >
-            <div className="booked-popup-card">
-              <div
-                className="booked-popup-icon"
-                aria-hidden
-                style={{
-                  background:
-                    bookedPopup.kind === "success" ? "#e8f8ff" : "#ffeaea",
-                  color: bookedPopup.kind === "success" ? "#0aa2d1" : "#c32626",
-                }}
-              >
-                {bookedPopup.kind === "success" ? "✓" : "!"}
-              </div>
-              <h4 id="bookedTitle" style={{ margin: 0 }}>
-                {bookedPopup.title}
-              </h4>
-              <p className="mb-3" style={{ textAlign: "center" }}>
-                {bookedPopup.message}
-              </p>
-              <button
-                className="btn"
-                style={{
-                  backgroundColor:
-                    bookedPopup.kind === "success"
-                      ? "var(--accent-color)"
-                      : "#c32626",
-                  color: "#fff",
-                  borderRadius: 8,
-                  padding: "10px 18px",
-                  fontWeight: 600,
-                }}
-                onClick={() => {
-                  if (bookedTimer !== null) window.clearTimeout(bookedTimer);
-                  setShowBookedPopup(false);
-                }}
-              >
-                OK
-              </button>
-            </div>
-          </div>,
-          document.body
-        )}
+      <StatusPopup
+        open={!!statusPopup}
+        kind={statusPopup?.kind ?? "error"}
+        title={statusPopup?.title ?? ""}
+        message={statusPopup?.message ?? ""}
+        onClose={() => setStatusPopup(null)}
+        autoDismissMs={statusPopup?.kind === "success" ? 3500 : undefined}
+      />
 
       <style jsx>{`
         .custom-tab {

@@ -13,6 +13,7 @@ import "./page.css";
 import AdminHeader from "../../../components/AdminHeader";
 import AdminFooter from "../../../components/AdminFooter";
 import { useRouter } from "next/navigation";
+import { getPaginationRange } from "@/utils/pagination";
 
 type FieldValue = string | number | boolean | string[] | File | null;
 
@@ -22,6 +23,81 @@ interface Application {
   updatedAt: string; // ✅ Add this to fix the error
   data: Record<string, FieldValue>; // all dynamic fields stored here
   files?: { originalname: string; path: string }[];
+  appointmentCode?: string;
+  // Emails about this application that weren't delivered (set by the server)
+  emailIssues?: EmailIssue[];
+}
+
+interface EmailIssue {
+  kind: "admissions" | "parent";
+  to: string;
+  reason: string;
+  at: string;
+  resolved: boolean;
+  retrying: boolean;
+}
+
+/** The receiving server's reason, in a few plain words. */
+function shortReason(reason: string): string {
+  if (/5\.1\.1|does not exist|user unknown|not found|mailbox unavailable|invalid address|valid address/i.test(reason))
+    return "this address doesn't exist";
+  if (/spam|block|refused|denied/i.test(reason))
+    return "their email provider refused it";
+  if (/out of storage|quota|full/i.test(reason)) return "their inbox is full";
+  return reason.length > 90 ? reason.slice(0, 90) + "…" : reason;
+}
+
+/** Warnings for emails that didn't arrive: shown on the application card. */
+function EmailIssues({ app }: { app: Application }) {
+  const open = (app.emailIssues || []).filter((i) => !i.resolved);
+  if (!open.length) return null;
+  return (
+    <div
+      role="status"
+      style={{
+        background: "#fff7ed",
+        border: "1px solid #fdba74",
+        color: "#9a3412",
+        borderRadius: 8,
+        padding: "8px 12px",
+        margin: "4px 0 12px",
+        fontSize: 13,
+        lineHeight: 1.45,
+      }}
+    >
+      {open.map((i, idx) => (
+        <div key={idx} style={{ marginTop: idx ? 6 : 0 }}>
+          {i.kind === "admissions" ? (
+            i.retrying ? (
+              <>
+                ⚠️ <strong>The email to Admissions wasn&apos;t delivered.</strong>{" "}
+                It is being sent again automatically. All the details and files
+                are here.
+              </>
+            ) : (
+              <>
+                ⚠️ <strong>The email to Admissions couldn&apos;t be delivered.</strong>{" "}
+                All the details and files are here.
+              </>
+            )
+          ) : (
+            <>
+              ⚠️ <strong>The parent never got the confirmation email</strong>{" "}
+              (<span dir="ltr">{i.to}</span>: {shortReason(i.reason)}).
+              Please call the parent
+              {app.appointmentCode ? (
+                <>
+                  {" "}and give them their booking code{" "}
+                  <strong dir="ltr">{app.appointmentCode}</strong>
+                </>
+              ) : null}
+              .
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 interface FormField {
@@ -43,6 +119,9 @@ export default function ApplicationsPage() {
 
   const [editingFormStructure, setEditingFormStructure] = useState(false);
   const [formStructureDraft, setFormStructureDraft] = useState<FormField[]>([]);
+
+  const [admissionClosed, setAdmissionClosed] = useState(false);
+  const [loadingAdmissionSetting, setLoadingAdmissionSetting] = useState(true);
 
   const [activeTab, setActiveTab] = useState<"applications" | "form">(
     "applications"
@@ -106,6 +185,18 @@ export default function ApplicationsPage() {
       .finally(() => setLoadingApplications(false));
   }, [source]);
 
+
+  useEffect(() => {
+    fetch(`${process.env.NEXT_PUBLIC_API_URL}/settings/admission-closed`)
+      .then((res) => res.json())
+      .then((data: { admissionClosed: boolean }) =>
+        setAdmissionClosed(data.admissionClosed)
+      )
+      .catch((err) =>
+        console.error("Failed to fetch admission-closed setting", err)
+      )
+      .finally(() => setLoadingAdmissionSetting(false));
+  }, []);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -200,6 +291,24 @@ export default function ApplicationsPage() {
     setFormStructureDraft([...formFields]);
     setEditingFormStructure(true);
     setActiveTab("form");
+  };
+
+  const handleToggleAdmissionClosed = async () => {
+    const updated = !admissionClosed;
+    setAdmissionClosed(updated);
+    try {
+      await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL}/settings/admission-closed`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ admissionClosed: updated }),
+        }
+      );
+    } catch (error) {
+      console.error("Failed to update admission-closed setting:", error);
+      setAdmissionClosed(!updated);
+    }
   };
 
   const handleFieldChange = (
@@ -521,17 +630,28 @@ export default function ApplicationsPage() {
 
 
                       <div className="application-stats mt-4">
-                        <h4>📊 Applications Submitted Per Day</h4>
-                        <ul>
-                          {Object.entries(applicationCounts).map(
-                            ([date, count]) => (
-                              <li key={date}>
-                                <strong>{date}:</strong> {count} application
-                                {count > 1 ? "s" : ""}
-                              </li>
-                            )
-                          )}
-                        </ul>
+                        <div className="stats-header">
+                          <h4>📊 Applications Submitted Per Day</h4>
+                          <span>{Object.keys(applicationCounts).length} days</span>
+                        </div>
+
+                        <div className="stats-scroll">
+                          {Object.entries(applicationCounts).map(([date, count]) => (
+                            <div key={date} className="stats-row">
+                              <span className="stats-date">
+                                {new Date(date).toLocaleDateString("en-GB", {
+                                  day: "2-digit",
+                                  month: "short",
+                                  year: "numeric",
+                                })}
+                              </span>
+
+                              <span className="stats-count">
+                                {count} application{count > 1 ? "s" : ""}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
 
                       <div
@@ -625,6 +745,8 @@ export default function ApplicationsPage() {
                                     ).toLocaleDateString()
                                     : "N/A"}
                                 </p>
+
+                                <EmailIssues app={app} />
 
                                 {/* Files */}
                                 {Array.isArray(app.files) &&
@@ -776,7 +898,7 @@ export default function ApplicationsPage() {
 
                       {/* Pagination Controls */}
                       {totalPages > 1 && (
-                        <div className="pagination mt-4 d-flex justify-content-center gap-2">
+                        <div className="pagination-wrapper">
                           <button
                               onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
                               disabled={currentPage === 1}
@@ -794,8 +916,22 @@ export default function ApplicationsPage() {
                               ⬅ Prev
                             </button>
 
-                            {[...Array(totalPages)].map((_, i) => {
-                              const page = i + 1;
+                            {getPaginationRange(currentPage, totalPages).map((item, index) => {
+                              if (item === "ellipsis") {
+                                return (
+                                  <span
+                                    key={`ellipsis-${index}`}
+                                    style={{
+                                      padding: "4px 10px",
+                                      fontSize: "0.875rem",
+                                      color: "#999",
+                                    }}
+                                  >
+                                    …
+                                  </span>
+                                );
+                              }
+                              const page = item;
                               const isActive = currentPage === page;
                               return (
                                 <button
@@ -853,6 +989,35 @@ export default function ApplicationsPage() {
               }}
             >
               <h3>Edit Form Structure</h3>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                  marginBottom: "1.5rem",
+                  paddingBottom: "1rem",
+                  borderBottom: "1px solid #ddd",
+                }}
+              >
+                <label className="styled-switch">
+                  <input
+                    type="checkbox"
+                    checked={admissionClosed}
+                    onChange={handleToggleAdmissionClosed}
+                    disabled={loadingAdmissionSetting}
+                  />
+                  <span className="slider" />
+                  <span className="switch-label">
+                    {admissionClosed ? "Admission Closed" : "Admission Open"}
+                  </span>
+                </label>
+                <span style={{ color: "#666", fontSize: "0.85rem" }}>
+                  When closed, visitors see a closed message instead of the
+                  application form on the public Admissions page.
+                </span>
+              </div>
+
               {formStructureDraft.map((field, index) => {
                 const isLocked =
                   field.field_name === "father_email" ||

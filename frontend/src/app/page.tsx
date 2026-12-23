@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import axios from "axios";
 import Link from "next/link";
+import { track } from "@/utils/analytics";
 import {
   X,
   GraduationCap,
@@ -29,7 +30,9 @@ interface Testimonial {
   name: string;
   role: string;
   description: string;
-  profilePhoto: string;
+  // A link to the small, cached photo on the server (the list no longer
+  // carries the photo itself: that was 3.2 MB on every visit).
+  photoUrl?: string;
   dateCreated: string;
 }
 type EventType = {
@@ -213,8 +216,15 @@ export default function Home() {
         {/* Hero Section */}
         <section id="hero" className="hero section dark-background">
           <div className="hero-container">
-            <video autoPlay muted loop playsInline className="video-background">
-              <source src="assets/img/education/Video2.mp4" type="video/mp4" />
+            <video
+              autoPlay
+              muted
+              loop
+              playsInline
+              poster="/assets/img/education/HeroVideo-2026-poster.webp"
+              className="video-background"
+            >
+              <source src="/assets/img/education/HeroVideo-2026.mp4" type="video/mp4" />
             </video>
             <div className="overlay" />
             <div className="container">
@@ -232,7 +242,11 @@ export default function Home() {
                       and the vibrant community that shapes our future leaders.
                     </p>
                     <div className="cta-buttons">
-                      <Link href="/admissions" className="btn-primary">
+                      <Link
+                        href="/admissions"
+                        className="btn-primary"
+                        onClick={() => track("apply_now", { location: "home_hero" })}
+                      >
                         Start Your Journey
                       </Link>
                       <Link href="/curriculum" className="btn-secondary">
@@ -320,6 +334,7 @@ export default function Home() {
                 </p>
                 <Link
                   href="/admissions"
+                  onClick={() => track("apply_now", { location: "home_about" })}
                   className="btn"
                   style={{
                     backgroundColor: "hsl(193, 75%, 54%)",
@@ -790,7 +805,7 @@ export default function Home() {
               >
                 <div className="students-life-img position-relative">
                   <Image
-                    src="/assets/img/education/SL3.png"
+                    src="/assets/img/education/SL3.webp"
                     alt="Students Life"
                     className="img-fluid rounded-4 shadow-sm"
                     width={600}
@@ -1090,9 +1105,10 @@ export default function Home() {
                     <p>{t.description}</p>
                     <div className="client-info">
                       <div className="client-image">
-                        {t.profilePhoto && (
+                        {t.photoUrl && (
                           <Image
-                            src={t.profilePhoto}
+                            src={`${process.env.NEXT_PUBLIC_API_URL}${t.photoUrl}`}
+                            loading="lazy"
                             alt="Client"
                             width={200} // You can adjust as needed
                             height={200}

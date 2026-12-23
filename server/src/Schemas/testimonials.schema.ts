@@ -5,7 +5,8 @@ import { Document } from 'mongoose';
 
 export type TestimonialDocument = Testimonial & Document;
 
-@Schema({ timestamps: { createdAt: 'dateCreated', updatedAt: false } })
+// dateUpdated changes the photo link, so browsers fetch an edited photo again.
+@Schema({ timestamps: { createdAt: 'dateCreated', updatedAt: 'dateUpdated' } })
 export class Testimonial {
   @Prop({ required: true })
   name: string;
@@ -21,6 +22,9 @@ export class Testimonial {
 
   @Prop()
   dateCreated: Date;
+
+  @Prop()
+  dateUpdated?: Date;
 
   @Prop({ default: false })
   on: boolean;
