@@ -65,6 +65,7 @@ describe('Slot hold while paying', () => {
   let closed: Model<any>;
   let intentions = 0;
   let intentionFails = false;
+  let lastIntention: any = null;
   let inquiry: any = null;
   let inquiryError: any = null;
   const DECLINED = 'https://leadersintcollege.com/admissions/appointments/Declined';
@@ -109,9 +110,10 @@ describe('Slot hold while paying', () => {
     const token = await adminToken(app);
     await http().put('/settings/amount').set('Authorization', `Bearer ${token}`).send({ amount: 400000 });
 
-    fakeHttp.post.mockImplementation((url: string) => {
+    fakeHttp.post.mockImplementation((url: string, body?: any) => {
       if (url.endsWith('/v1/intention/')) {
         intentions++;
+        lastIntention = body;
         if (intentionFails) return throwError(() => ({ response: { status: 500 } }));
         return of({ data: { client_secret: 'cs_' + intentions } });
       }
@@ -142,6 +144,11 @@ describe('Slot hold while paying', () => {
     const res = await pay('OFF-1');
     expect(res.status).toBe(201);
     expect(Object.keys(res.body)).toEqual(['checkout_url']);
+    // Paymob sends the parent back through the site's own address, never
+    // leaders-bf42.onrender.com (unreachable from Egypt since 30 Dec 2026).
+    expect(lastIntention.redirection_url).toBe(
+      'https://leadersintcollege.com/backend/appointments/callback',
+    );
     expect(await holds.countDocuments()).toBe(0);
     expect((await http().get('/appointments/hold/OFF-1')).body).toEqual({ hold: null });
   });

@@ -39,6 +39,14 @@ import {
 
 const SITE = 'https://leadersintcollege.com/admissions/appointments';
 
+// Where Paymob sends the parent's browser after paying. It goes through the
+// site's own address (the frontend passes /backend/* on to this server), not
+// leaders-bf42.onrender.com: since 30 Dec 2026 networks in Egypt can't reach
+// Render's *.onrender.com addresses. Sent with every payment, so it overrides
+// the callback saved in the Paymob dashboard.
+const PAYMOB_RETURN_URL =
+  'https://leadersintcollege.com/backend/appointments/callback';
+
 // --- Scheduling window & capacity (30-min slots) ---
 const START_HOUR = 9; // 09:00
 const CLOSE_HOUR = 12; // window closes at 12:30 (last start 12:00)
@@ -870,6 +878,7 @@ export class AppointmentsService {
           amount: amountCents,
           currency: 'EGP',
           payment_methods: [Number(integrationId)],
+          redirection_url: PAYMOB_RETURN_URL,
           items: [
             {
               name: 'Assessment Fee',
